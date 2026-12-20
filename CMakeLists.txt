@@ -7,7 +7,7 @@ project(Scheme_Pro LANGUAGES CXX)
 # c++23 设置
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)  # 不支持就报错；
-set(CMAKE_OBJCXX_EXTENSIONS OFF)  # 关闭编译器四有扩展，兼容性更好；
+set(CMAKE_CXX_EXTENSIONS OFF)  # 关闭编译器四有扩展，兼容性更好；
 
 # UTILITY 库
 add_library(UTILITY
@@ -24,7 +24,7 @@ add_library(SCHEME_LIB
     src/Analyzer.cpp
     src/Evaluator.cpp
 )
-target_include_directories(SCHEME_LIB PUBLIC ${CMAKE_CURRENT_SOURCE_DIR/include})
+target_include_directories(SCHEME_LIB PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(SCHEME_LIB PUBLIC UTILITY)
 
 # main.cpp 和 oj_main.cpp
