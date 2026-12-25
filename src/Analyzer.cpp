@@ -388,7 +388,6 @@ namespace Analyzer {
 
     AST::ASTNode analyze(const Datum_Utility::Datum& datum, Frame::CompileEnv& env)
     {
-        // TODO Analyzer: design the AST and analyze the core language.
         return AST::ASTNode(analyze_node(datum, env));
     }
 }

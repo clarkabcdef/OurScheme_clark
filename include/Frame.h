@@ -8,23 +8,24 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Frame {
+namespace Frame {  // 编译期和运行时的环境帧
     struct CompileEnv {
-        CompileEnv* parent;
-        std::vector<std::string> local_vars;
-        std::unordered_map<std::string, std::string> introduced_aliases;
+        CompileEnv* parent;  // 父指针，裸指针。指向 外层作用域 的编译环境
+        std::vector<std::string> local_vars;  // 名字槽位表
+        std::unordered_map<std::string, std::string> introduced_aliases;  // 宏卫生用的别名表
 
-        CompileEnv();
-        CompileEnv(CompileEnv*, const std::vector<std::string>&);
-        std::pair<int, int> resolve(const std::string&) const;
-        std::pair<int, int> add(const std::string&);
-        void remove_last();
-        bool is_global() const;
-        void add_alias(const std::string&, const std::string&);
+        CompileEnv();  // 建全局环境
+        CompileEnv(CompileEnv*, const std::vector<std::string>&);  // 传入父环境与初始槽位表的构造
+        std::pair<int, int> resolve(const std::string&) const;  // 查询（深度，槽位）
+        std::pair<int, int> add(const std::string&);  // 登记新名字，追加值 local_vars 末尾，返回其地址
+        void remove_last();  // define 失败的回滚函数
+        bool is_global() const;  // 判断是否是全局环境
+        void add_alias(const std::string&, const std::string&);  // 存上面的宏的 map
     };
 
     struct Env : std::enable_shared_from_this<Env> {
-        // TODO Evaluation: design the runtime environment's storage.
+        std::vector<Datum_Utility::Datum> slots;  // 当前帧的运行时槽位表
+        std::shared_ptr<Env> parent;  // 闭包长期生存
 
         explicit Env(std::shared_ptr<Env> = {});
         Datum_Utility::Datum get(int depth, int index) const;
