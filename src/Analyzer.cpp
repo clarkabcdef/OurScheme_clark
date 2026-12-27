@@ -114,10 +114,10 @@ namespace Analyzer {
 
             EvalResult eval(Frame::Env& env, bool tail_position) const override
             {
-                if (is_true(Evaluator::evaluate(*test, env, false)))  // 不是尾位置
-                    return EvalResult(Evaluator::evaluate(*consequent, env, tail_position));
+                if (is_true(Evaluator::evaluate(*test, env, false)))  // 条件不是尾位置
+                    return consequent->eval(env, tail_position);      // 透传，可能带 TailCall
                 if (alternative)
-                    return EvalResult(Evaluator::evaluate(**alternative, env, tail_position));  // **分别解optional和ASTNode
+                    return (*alternative)->eval(env, tail_position);
                 return EvalResult(Datum(new Datum_Utility::VoidDatum()));
             }
         };
@@ -131,12 +131,9 @@ namespace Analyzer {
 
             EvalResult eval(Frame::Env& env, bool tail_position) const override
             {
-                Datum result(new Datum_Utility::VoidDatum());  // analyze保证非空
-                for (size_t i = 0; i < expressions.size(); ++i) {
-                    const bool last = i + 1 == expressions.size();
-                    result = Evaluator::evaluate(*expressions[i], env, tail_position && last);
-                }
-                return EvalResult(result);
+                for (size_t i = 0; i + 1 < expressions.size(); ++i)
+                    (void)Evaluator::evaluate(*expressions[i], env, false);
+                return expressions.back()->eval(env, tail_position);  // 最后一句透传
             }
         };
 
@@ -199,11 +196,13 @@ namespace Analyzer {
             EvalResult eval(Frame::Env& env, bool tail_position) const override
             {
                 const Datum procedure = Evaluator::evaluate(*operater, env, false);
-                // 得到闭包或者 primitive
                 std::vector<Datum> arguments;
                 arguments.reserve(operands.size());
                 for (const AST::ASTNode& operand : operands)
                     arguments.push_back(Evaluator::evaluate(*operand, env, false));
+                if (tail_position)  // 尾位置：不立即调用，交给求值器循环
+                    return EvalResult::tail_call(procedure, std::move(arguments),
+                                                 env.shared_from_this());
                 return EvalResult(Evaluator::apply(procedure, arguments, env));
             }
         };

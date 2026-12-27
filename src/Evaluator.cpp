@@ -403,6 +403,18 @@ namespace Evaluator {
 
             return Datum(new PrimitiveProcedure(name, function));
         }
+
+        // 真正调用一个过程并保留尾调用标记（不做栈展开，交给 trampoline）
+        EvalResult dispatch_call(const Datum& procedure,
+                                 const std::vector<Datum>& arguments, Env& environment)
+        {
+            if (procedure.getType() != Datum_Type::D_Primitive &&
+                procedure.getType() != Datum_Type::D_Closure)
+                throw SchemeException::Evaluator_Error("attempt to call a non-procedure");
+            const auto target = std::static_pointer_cast<ProcedureDatum>(procedure.base);
+            return target->apply(arguments, environment);
+        }
+
     }
 
     EvalResult::EvalResult(Datum value) : result(std::move(value)) {}
@@ -433,6 +445,7 @@ namespace Evaluator {
         : ProcedureDatum(Datum_Type::D_Closure), parameters(std::move(parameters)),
           rest_parameter(std::move(rest_parameter)), body(std::move(body)),
           captured_environment(std::move(captured_environment)) {}
+
     // 执行用户新建的过程
     EvalResult ClosureProcedure::apply(const std::vector<Datum>& arguments, Env&) const
     {
@@ -448,30 +461,32 @@ namespace Evaluator {
                                     arguments.end());
             frame->add(make_list(rest));
         }
-        Datum result(new Datum_Utility::VoidDatum());
-        for (const ASTNode& expression : body)
-            result = evaluate(*expression, *frame, false);
-        return EvalResult(result);
+        for (size_t i = 0; i + 1 < body.size(); ++i)
+            (void)evaluate(*body[i], *frame, false);   // 非尾位置：完整求值
+        return body.back()->eval(*frame, true);        // 尾位置：可能返回 TailCall
     }
 
-    // 单步求值入口
+    // 单步求值入口：节点返回的尾调用在这里循环展开，不增长 C++ 栈
     Datum evaluate(const ASTNodeBase& node, Env& environment, bool tail_position)
     {
-        const EvalResult result = node.eval(environment, tail_position);
-        if (const auto* datum = std::get_if<Datum>(&result.result)) return *datum;
-        throw SchemeException::Evaluator_Error("tail calls are not supported yet");
+        EvalResult result = node.eval(environment, tail_position);
+        while (true) {  // trampoline
+            if (const auto* datum = std::get_if<Datum>(&result.result)) return *datum;
+            const TailCall& call = std::get<TailCall>(result.result);
+            result = dispatch_call(call.procedure, call.arguments, *call.environment);
+        }
     }
 
+    // 调用一个过程；返回结果可能带尾调用标记，由调用方的循环继续展开
     Datum apply(const Datum& procedure, const std::vector<Datum>& arguments,
                 Env& environment)
     {
-        if (procedure.getType() != Datum_Type::D_Primitive &&
-            procedure.getType() != Datum_Type::D_Closure)  // 不合法的过程类型
-            throw SchemeException::Evaluator_Error("attempt to call a non-procedure");
-        const auto target = std::static_pointer_cast<ProcedureDatum>(procedure.base);
-        const EvalResult result = target->apply(arguments, environment);
-        if (const auto* datum = std::get_if<Datum>(&result.result)) return *datum;
-        throw SchemeException::Evaluator_Error("tail calls are not supported yet");
+        EvalResult result = dispatch_call(procedure, arguments, environment);
+        while (true) {  // trampoline：尾调用换帧不换栈
+            if (const auto* datum = std::get_if<Datum>(&result.result)) return *datum;
+            const TailCall& call = std::get<TailCall>(result.result);
+            result = dispatch_call(call.procedure, call.arguments, *call.environment);
+        }
     }
 
     // 创建全局运行环境：把原语名字登记进编译期环境，同时把对应的值装进运行帧
