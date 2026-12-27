@@ -1,11 +1,13 @@
 #include "Frame.h"
+#include "Exception.h"
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace Frame {
     namespace {
-        int depth_to_root(const CompileEnv* environment)
+        int depth_to_root(const CompileEnv* environment)  // 从当前环境数到根共有几层
         {
             int depth = 0;
             while (environment->parent) {
@@ -22,7 +24,7 @@ namespace Frame {
         : parent(parent), local_vars(local) {}
 
     std::pair<int, int> CompileEnv::resolve(const std::string& name) const
-    {
+    {  // 从当前帧出发逐层向上找位置
         int depth = 0;
         const CompileEnv* environment = this;
         while (environment) {
@@ -34,6 +36,7 @@ namespace Frame {
             ++depth;
         }
 
+        // 宏别名表 ：当正常查找找不到时
         const int root_depth = depth_to_root(this);
         const CompileEnv* root = this;
         while (root->parent) root = root->parent;
@@ -54,7 +57,7 @@ namespace Frame {
         return {0, index};
     }
 
-    void CompileEnv::remove_last()
+    void CompileEnv::remove_last()  // define 失败时的回滚
     {
         if (local_vars.empty())
             throw std::logic_error("Cannot remove an empty compile-time frame");
@@ -69,31 +72,45 @@ namespace Frame {
     void CompileEnv::add_alias(const std::string& introduced, const std::string& original)
     {
         CompileEnv* root = this;
-        while (root->parent) root = root->parent;
+        while (root->parent) root = root->parent;  // 走到根
         root->introduced_aliases.insert_or_assign(introduced, original);
     }
 
-    Env::Env(std::shared_ptr<Env>)
+    // 构造一个运行时帧，父环境为传入的外层环境
+    Env::Env(std::shared_ptr<Env> enclosing)
+        : parent(std::move(enclosing)) {}
+
+    // 按词法地址（深度、槽位）取值
+    Datum_Utility::Datum Env::get(int depth, int index) const
     {
-        // TODO Evaluation: initialize a runtime frame and its enclosing environment.
-        throw std::logic_error("Runtime environment is not implemented");
+        const Env* environment = this;
+        for (int level = 0; level < depth; ++level) {
+            if (!environment->parent)  // depth 不够
+                throw SchemeException::Evaluator_Error("invalid lexical address");
+            environment = environment->parent.get();
+        }
+        if (index < 0 || static_cast<size_t>(index) >= environment->slots.size())  // 槽位下标越界
+            throw SchemeException::Evaluator_Error("invalid lexical address");
+        return environment->slots[static_cast<size_t>(index)];
     }
 
-    Datum_Utility::Datum Env::get(int, int) const
+    // 按词法地址（深度、槽位）改写绑定
+    void Env::set(int depth, int index, Datum_Utility::Datum value)
     {
-        // TODO Evaluation: retrieve the binding at the lexical address.
-        throw std::logic_error("Runtime environment lookup is not implemented");
+        Env* environment = this;
+        for (int level = 0; level < depth; ++level) {
+            if (!environment->parent)
+                throw SchemeException::Evaluator_Error("invalid lexical address");
+            environment = environment->parent.get();
+        }
+        if (index < 0 || static_cast<size_t>(index) >= environment->slots.size())
+            throw SchemeException::Evaluator_Error("invalid lexical address");
+        environment->slots[static_cast<size_t>(index)] = std::move(value);
     }
 
-    void Env::set(int, int, Datum_Utility::Datum)
+    // 在当前帧末尾追加一个绑定
+    void Env::add(Datum_Utility::Datum value)
     {
-        // TODO Evaluation: update the binding at the lexical address.
-        throw std::logic_error("Runtime environment assignment is not implemented");
-    }
-
-    void Env::add(Datum_Utility::Datum)
-    {
-        // TODO Evaluation: add a binding in the current frame.
-        throw std::logic_error("Runtime environment binding is not implemented");
+        slots.push_back(std::move(value));
     }
 }
