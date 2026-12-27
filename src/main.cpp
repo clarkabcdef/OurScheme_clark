@@ -3,6 +3,7 @@
 #include "Exception.h"
 #include "Frame.h"
 #include "Reader.h"
+#include "Expander.h"
 
 #include <iostream>
 #include <cctype>  // std::isspace
@@ -23,6 +24,8 @@ int main()
 
     // 标准输入连着终端时才打印提示符（管道/重定向模式保持纯输出）
     const bool interactive = isatty(STDIN_FILENO) != 0;
+
+    Expander::Expander expander; 
 
     Reader::CharStream input(std::cin);  // 包装为 Reader 的字符流
 
@@ -51,7 +54,10 @@ int main()
 
         try {
             const Datum_Utility::Datum datum = Reader::read_datum(input);
-            const AST::ASTNode ast = Analyzer::analyze(datum, compile_environment);
+            const auto expanded = expander.expand_top_level(datum);
+            if (!expanded) continue;                          // 宏定义本身不分析、不打印
+            expander.register_aliases(compile_environment);
+            const AST::ASTNode ast = Analyzer::analyze(*expanded, compile_environment);
             const Datum_Utility::Datum value =
                 Evaluator::evaluate(*ast, *environment, true);
             if (value.getType() != Datum_Utility::Datum_Type::D_Void) {

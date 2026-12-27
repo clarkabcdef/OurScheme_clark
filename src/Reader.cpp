@@ -323,11 +323,21 @@ namespace Reader {
                     break;
                 }
 
-                if (ch == '.') {
+                               if (ch == '.') {
                     stream.get();
-                    const int next = stream.peek();
-                    if (next != -1 &&
-                        !Lexer::CharSets::is_delimiter(static_cast<char>(next)))
+                    std::string dots = ".";
+                    while (true) {
+                        const int next = stream.peek();
+                        if (next == -1 ||
+                            Lexer::CharSets::is_delimiter(static_cast<char>(next)))
+                            break;
+                        dots.push_back(static_cast<char>(stream.get()));
+                    }
+                    if (dots == "...") {          // 列表内的 ellipsis 是一个符号元素
+                        elements.push_back(Datum(new SymbolDatum("...")));
+                        continue;
+                    }
+                    if (dots != ".")              // 形如 .a、..、.+ 都是非法 token
                         throw SchemeException::Invalid_Token(
                             "invalid token beginning with '.'");
                     if (elements.empty())
